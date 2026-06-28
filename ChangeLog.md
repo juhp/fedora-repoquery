@@ -1,5 +1,7 @@
 # Version history for fedora-repoquery
 
+- new --minor option for epel10 that adds active minor release
+
 ## 0.9.1 (2026-06-28)
 - fix IO memory leak due to lazy String IO with typed-process
   (thank you to Efraim Kaov for reporting this)

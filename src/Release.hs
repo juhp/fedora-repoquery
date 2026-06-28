@@ -6,7 +6,8 @@ module Release (
   activeFedoraReleases,
   activeEPELReleases,
   activeReleases,
-  downloadServer
+  downloadServer,
+  mapMinors
   )
 where
 
@@ -385,6 +386,12 @@ s +/+ t =
     (_,"") -> s
     (_,_) -> dropWhileEnd (== '/') s ++ '/' : dropWhile (== '/') t
 #endif
+
+mapMinors :: Release -> IO [Release]
+mapMinors (EPEL n) | n >= 10 = do
+  minors <- activeBodhiEPELMinorReleases n
+  return $ map releaseBranch minors
+mapMinors rel = return [rel]
 
 activeFedoraReleases :: IO [Release]
 activeFedoraReleases =

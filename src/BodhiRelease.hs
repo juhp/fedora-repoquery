@@ -7,6 +7,7 @@ module BodhiRelease (
   activeEPELMinorRelease,
   activeBodhiFedoraReleases,
   activeBodhiEPELReleases,
+  activeBodhiEPELMinorReleases,
   activeBodhiReleases,
   rawhideFedoraRelease
   )
@@ -113,3 +114,12 @@ rawhideFedoraRelease = do
   actives <- activeBodhiFedoraReleases
   let pending = map releaseVersion (filter (\r -> releaseState r == "pending") actives)
   return $ read $ maximum (delete "eln" pending)
+
+activeBodhiEPELMinorReleases :: Natural -> IO [BodhiRelease]
+activeBodhiEPELMinorReleases n =
+  if n < 10
+    then return []
+    else filter (\r -> show n == (majorVer . releaseVersion $ r)) <$>
+         activeBodhiEPELReleases
+  where
+    majorVer = takeWhile (/= '.')

@@ -13,7 +13,7 @@ import Control.Applicative (
 #endif
   )
 #endif
-import Control.Monad (forM_, unless, when)
+import Control.Monad.Extra (concatMapM, forM_, unless, when)
 import Data.Either (partitionEithers)
 import Data.Maybe (isNothing)
 #if !MIN_VERSION_base(4,11,0)
@@ -35,7 +35,7 @@ import List (listVersionsCmd)
 import Paths_fedora_repoquery (version)
 import Query
 import Release (activeFedoraReleases, activeEPELReleases, activeReleases,
-                downloadServer, showReleaseCmd)
+                downloadServer, mapMinors, showReleaseCmd)
 import Types (Mirror(..), RepoSource(..), Verbosity(..), eitherRelease)
 
 data Command = Query [DnfOption] [String]
@@ -71,6 +71,7 @@ main' = do
     <*> optional (flagWith' AllFedora 'F' "all-fedora" "Query all current Fedora releases" <|>
                   flagWith' AllEPEL 'E' "all-epel" "Query all current EPEL releases" <|>
                   flagLongWith' AllReleases "all-releases" "Query all current releases")
+    <*> switchLongWith "minor" "Query active epel minor releases"
     <*> (flagWith' [Source] 's' "source" "Query source repos" <|>
          flagWith' allArchs 'A' "all-archs" "Query all arch repos" <|>
          many (optionWith (eitherReader eitherArch) 'a' "repo-arch" "ARCH" ("Specify repo arch [default:" +-+ showArch sysarch ++ "]")))
@@ -155,8 +156,9 @@ queryOptions =
   <|> dnfOption'' "qf" "queryformat"
 
 runMain :: Arch -> Bool -> Verbosity -> Bool -> Bool -> RepoSource
-        -> Maybe AllReleases -> [Arch] -> Bool -> Bool -> Command -> IO ()
-runMain sysarch dnf4 verbose dynredir time reposource mallreleases archs testing debug command = do
+        -> Maybe AllReleases -> Bool -> [Arch] -> Bool -> Bool -> Command
+        -> IO ()
+runMain sysarch dnf4 verbose dynredir time reposource mallreleases minor archs testing debug command = do
   case command of
     CacheSize -> cacheSize
     CacheEmpties -> cleanEmptyCaches
@@ -168,6 +170,8 @@ runMain sysarch dnf4 verbose dynredir time reposource mallreleases archs testing
       in do
         unless (null releases || isNothing mallreleases) $
           error' "cannot specify releases and --all-{fedora,epel}"
+        unless (not minor || isNothing mallreleases) $
+          warning "ignoring: --minor with --all-{epel,fedora,releases}"
         when (null releases && isNothing mallreleases) $
           when (verbose == Verbose || debug) $
           warning "(using system repos)"
@@ -182,7 +186,10 @@ runMain sysarch dnf4 verbose dynredir time reposource mallreleases archs testing
                   AllEPEL -> activeEPELReleases
                   AllReleases -> activeReleases
               Nothing -> return [Nothing]
-          else return $ map Just releases
+          else
+            if minor
+            then map Just <$> concatMapM mapMinors releases
+            else return $ map Just releases
         forM_ releaselist $ \mrelease ->
           if null args && null opts
           then if null archs
