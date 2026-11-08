@@ -172,9 +172,11 @@ runMain sysarch dnf4 verbose dynredir time reposource mallreleases minor archs t
           error' "cannot specify releases and --all-{fedora,epel}"
         unless (not minor || isNothing mallreleases) $
           warning "ignoring: --minor with --all-{epel,fedora,releases}"
-        when (null releases && isNothing mallreleases) $
+        when (null releases && isNothing mallreleases) $ do
+          unless (null archs) $
+            error' "--arch only works with a specified release"
           when (verbose == Verbose || debug) $
-          warning "(using system repos)"
+            warning "(using system repos)"
         releaselist <-
           if null releases
           then
