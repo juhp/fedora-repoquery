@@ -119,6 +119,8 @@ repoqueryCmd dnf4 debug verbose multiple dynredir checkdate mrelease reposource 
             "envr" -> "%{epoch}:" ++ expandQf "nvr"
             "envra" -> "%{epoch}:" ++ expandQf "nvra"
             "default" -> "%{full_nevra}"
+            "s" -> "%{source_name}"
+            "srpm" -> "%{sourcerpm}"
             _ -> qf
 
 renderRepoConfig :: (String, URL) -> [String]
