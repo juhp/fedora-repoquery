@@ -19,7 +19,7 @@ import Data.Maybe (isNothing)
 #if !MIN_VERSION_base(4,11,0)
 import Data.Semigroup ((<>))
 #endif
-import Options.Applicative (flag', long, short, strOption,
+import Options.Applicative (flag', long, option, short, Mod, OptionFields,
 #if !MIN_VERSION_simple_cmd_args(0,1,7)
     eitherReader
 #endif
@@ -87,15 +87,24 @@ main' = do
 -- man 8 dnf-repoquery (dnf5-5.2.17.0-2.fc44)
 -- https://github.com/rpm-software-management/dnf5/blob/main/doc/commands/repoquery.8.rst
 
+strOption' :: Mod OptionFields String -> Parser String
+strOption' = option noLeadingDash
+  where
+    noLeadingDash :: ReadM String
+    noLeadingDash = eitherReader $ \s ->
+      case s of
+        ('-' : _) -> Left "Value cannot start with '-'"
+        _         -> Right s
+
 dnfFlag, dnfOption :: String -> Parser DnfOption
 dnfFlag o = flag' (DnfFlag o) (long o)
-dnfOption o = DnfOption o <$> strOption (long o)
+dnfOption o = DnfOption o <$> strOption' (long o)
 dnfFlag', dnfOption' :: Char -> String -> Parser DnfOption
 dnfFlag' s l = flag' (DnfFlag l) (short s <> long l)
-dnfOption' s l = DnfOption l <$> strOption (short s <> long l)
-dnfFlag'', dnfOption'' :: String -> String -> Parser DnfOption
+dnfOption' s l = DnfOption l <$> strOption' (short s <> long l)
+dnfFlag'', dnfOption'':: String -> String -> Parser DnfOption
 dnfFlag'' s l = flag' (DnfFlag l) (long s <> long l)
-dnfOption'' s l = DnfOption l <$> strOption (long s <> long l)
+dnfOption'' s l = DnfOption l <$> strOption' (long s <> long l)
 
 queryOptions :: Parser DnfOption
 queryOptions =
