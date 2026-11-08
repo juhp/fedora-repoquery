@@ -74,7 +74,7 @@ main' = do
     <*> switchLongWith "minor" "Query active epel minor releases"
     <*> (flagWith' [Source] 's' "source" "Query source repos" <|>
          flagWith' allArchs 'A' "all-archs" "Query all arch repos" <|>
-         many (optionWith (eitherReader eitherArch) 'a' "repo-arch" "ARCH" ("Specify repo arch [default:" +-+ showArch sysarch ++ "]")))
+         many (optionWith (eitherReader eitherArch) 'a' "basearch" "ARCH" ("Specify repo arch [default:" +-+ showArch sysarch ++ "]")))
     <*> switchWith 't' "testing" "Fedora updates-testing"
     <*> switchWith 'D' "debug" "Show some debug output"
     <*> (flagWith' CacheSize 'z' "cache-size" "Show total dnf repo metadata cache disksize"
@@ -174,7 +174,7 @@ runMain sysarch dnf4 verbose dynredir time reposource mallreleases minor archs t
           warning "ignoring: --minor with --all-{epel,fedora,releases}"
         when (null releases && isNothing mallreleases) $ do
           unless (null archs) $
-            error' "--arch only works with a specified release"
+            error' "--basearch only works with a specified release"
           when (verbose == Verbose || debug) $
             warning "(using system repos)"
         releaselist <-
