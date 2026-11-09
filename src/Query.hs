@@ -6,7 +6,7 @@ module Query (
   ) where
 
 import Control.Monad.Extra
-import qualified Data.ByteString.Lazy as B
+import qualified Data.ByteString.Lazy.Char8 as B
 import Data.Char (isSpace)
 import Data.List.Extra
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -53,11 +53,10 @@ noQueryFormatOptions =
     "changelogs"
   ]
 
-repoqueryCmd :: Bool -> Bool -> Verbosity -> Bool -> Bool -> Bool
-             -> Maybe Release -> RepoSource -> Arch -> [Arch] -> Bool
-             -> [DnfOption] -> [String] -> IO ()
-repoqueryCmd dnf4 debug verbose multiple dynredir checkdate mrelease reposource sysarch archs testing opts args = do
-  forM_ (if null archs then [sysarch] else archs) $ \arch -> do
+repoqueryCmd :: Bool -> Bool -> Verbosity -> Bool -> Bool -> Bool -> Bool
+             -> Maybe Release -> RepoSource -> Arch -> Arch -> Bool
+             -> [DnfOption] -> [String] -> IO [String]
+repoqueryCmd dnf4 debug verbose output multiple dynredir checkdate mrelease reposource sysarch arch testing opts args = do
     repoConfigs <-
       case mrelease of
         Nothing -> return []
@@ -91,8 +90,10 @@ repoqueryCmd dnf4 debug verbose multiple dynredir checkdate mrelease reposource 
     unless (B.null err) $ B.putStr err
     unless (B.null out) $ do
       unless (not checkdate || isNothing mrelease || multiple) $ warning ""
-      B.putStr out
+      when output $
+        B.putStr out
     unless (ok == ExitSuccess) exitFailure
+    return $ map B.unpack . B.lines $ out
   where
     queryFormatAllowed =
       not $ any (`elem` map DnfFlag noQueryFormatOptions) opts
