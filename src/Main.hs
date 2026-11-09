@@ -140,7 +140,7 @@ queryOptions =
   <|> dnfOption "whatconflicts"
   <|> dnfOption'' "wd" "whatdepends"
   <|> dnfOption "whatenhances"
-  <|> dnfOption "whatobsoletes"
+  <|> dnfOption'' "wo" "whatobsoletes"
   <|> dnfOption'' "wp" "whatprovides"
   <|> dnfOption "whatrecommends"
   <|> dnfOption'' "wr" "whatrequires"
