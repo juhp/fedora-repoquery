@@ -6,6 +6,7 @@ module Release (
   activeFedoraReleases,
   activeEPELReleases,
   activeReleases,
+  activeCentosReleases,
   downloadServer,
   mapMinors
   )
@@ -408,3 +409,8 @@ activeReleases =
 sortReleases :: [BodhiRelease] -> [Release]
 sortReleases =
   sortOn Down . map releaseBranch
+
+-- FIXME hardcorded
+activeCentosReleases :: IO [Release]
+activeCentosReleases =
+  return [Centos 10, Centos 9, Centos 8]

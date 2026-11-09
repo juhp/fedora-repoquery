@@ -34,14 +34,14 @@ import Cache (cacheSize, cleanEmptyCaches)
 import List (listVersionsCmd)
 import Paths_fedora_repoquery (version)
 import Query
-import Release (activeFedoraReleases, activeEPELReleases, activeReleases,
-                downloadServer, mapMinors, showReleaseCmd)
+import Release (activeCentosReleases, activeFedoraReleases, activeEPELReleases,
+                activeReleases, downloadServer, mapMinors, showReleaseCmd)
 import Types (Mirror(..), RepoSource(..), Verbosity(..), eitherRelease)
 
 data Command = Query [DnfOption] [String]
              | CacheSize | CacheEmpties | DnfHelp | ReleaseList
 
-data AllReleases = AllFedora | AllEPEL | AllReleases
+data AllReleases = AllFedora | AllEPEL | AllReleases | AllCentos
 
 main :: IO ()
 main = do
@@ -71,7 +71,8 @@ main' = do
                flagWith DownloadFpo DlFpo 'd' "dl" "Use dl.fp.o"))
     <*> optional (flagWith' AllFedora 'F' "all-fedora" "Query all current Fedora releases" <|>
                   flagWith' AllEPEL 'E' "all-epel" "Query all current EPEL releases" <|>
-                  flagLongWith' AllReleases "all-releases" "Query all current releases")
+                  flagLongWith' AllReleases "all-releases" "Query all current releases" <|>
+                  flagLongWith' AllCentos "all-centos" "Query all Centos Stream releases")
     <*> switchLongWith "minor" "Query active epel minor releases"
     <*> (flagWith' [Source] 's' "source" "Query source repos" <|>
          flagWith' allArchs 'A' "all-archs" "Query all arch repos" <|>
@@ -197,6 +198,7 @@ runMain sysarch dnf4 verbose dynredir time reposource mallreleases minor archs t
                   AllFedora -> activeFedoraReleases
                   AllEPEL -> activeEPELReleases
                   AllReleases -> activeReleases
+                  AllCentos -> activeCentosReleases
               Nothing -> return [Nothing]
           else
             if minor
