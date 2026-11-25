@@ -49,6 +49,7 @@ noQueryFormatOptions =
     "list",
     "location",
     "source",
+    "sourcerpm",
     "queryformat",
     "changelogs"
   ]
