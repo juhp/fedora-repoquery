@@ -2,8 +2,8 @@ import Data.Maybe (fromMaybe, isNothing, maybeToList)
 import Control.Monad (unless)
 import SimpleCmd
 
-fdrq :: ([String],Maybe String) -> IO ()
-fdrq (args,mpkg) = do
+frpq :: ([String],Maybe String) -> IO ()
+frpq (args,mpkg) = do
   putStrLn ""
   putStrLn $ "# " ++ unwords args +-+ fromMaybe "" mpkg
   let debug = False
@@ -18,7 +18,7 @@ fdrq (args,mpkg) = do
 
 -- copied from dl-fedora
 branched :: Int
-branched = 44
+branched = 45
 current, previous, prevprev, rawhide :: String
 current = show branched
 previous = show (branched - 1)
@@ -34,7 +34,8 @@ tests =
   ,([previous], Nothing)
   ,(["eln"], Nothing)
   ,(["epel10"], Nothing)
-  ,(["epel10.2"], Nothing)
+  ,(["epel10.3"], Nothing)
+  ,(["epel10", "--minor"], Nothing)
   ,(["epel9"], Nothing)
   ,(["epel8"], Nothing)
   ,(["epel7"], Nothing)
@@ -59,17 +60,18 @@ tests =
   ,(["epel8"], Just "ghc")
   ,(["epel9"], Just "ghc")
   ,(["epel10"], Just "ghc")
+  ,(["epel10.3"], Just "ghc-srpm-macros")
   ,(["epel10.2"], Just "ghc-srpm-macros")
-  ,(["epel10.1"], Just "ghc-srpm-macros")
   ,(["c10"], Just "bash")
   ,(["c9"], Just "kernel")
   ,(["c8"], Just "bash")
   ,(["c7"], Just "gcc")
   ,(["c6"], Just "gcc")
   ,(["rawhide", "--whatprovides"], Just "perl(Regexp::Pattern::License)")
+  ,(["rawhide", "--wrsrc"], Just "perl-Regexp-Pattern-License")
   ]
 
 main :: IO ()
 main = do
-  mapM_ fdrq tests
+  mapM_ frpq tests
   putStrLn $ show (length tests) ++ " tests ran"

@@ -1,6 +1,16 @@
 # Version history for fedora-repoquery
 
-- new --minor option for epel10 that adds active minor release
+# 1.0 (2026-11-25)
+- new `--whatrequires-source`: a triple repoquery
+- new `--minor` option for epel10 that adds active minor release
+- new `--all-centos`
+- rename `--repo-arch` (`-a`) to `--basearch`
+- `--wo` alias for `--whatobsoletes`
+- `dnf string --options` now error if followed by "-option"
+- `--help`: add `--queryformat` abbreviations
+- Query: `--qf` add aliases 's' and 'srpm'
+- `--sourcerpms` cannot use `--queryformat`
+- `frpq -a ...` now errors without a release
 
 ## 0.9.1 (2026-06-28)
 - fix IO memory leak due to lazy String IO with typed-process

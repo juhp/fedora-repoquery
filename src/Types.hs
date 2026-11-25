@@ -1,5 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
+-- FIXME split by types
 module Types (
   Mirror(..),
   Natural,
