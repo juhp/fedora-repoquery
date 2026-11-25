@@ -15,12 +15,11 @@ import Control.Applicative (
 #endif
 import Control.Monad.Extra (concatMapM, forM_, unless, void, when)
 import Data.Either (partitionEithers)
-import Data.List.Extra (partition, word1)
+import Data.List.Extra (delete, elemIndices, word1)
 import Data.Maybe (isNothing)
 #if !MIN_VERSION_base(4,11,0)
 import Data.Semigroup ((<>))
 #endif
-import Data.Tuple.Extra (first)
 import Options.Applicative (flag', long, option, short, Mod, OptionFields,
 #if !MIN_VERSION_simple_cmd_args(0,1,7)
     eitherReader
@@ -214,22 +213,22 @@ runMain sysarch dnf4 verbose dynredir time reposource mallreleases minor archs t
                then showReleaseCmd debug dynredir reposource mrelease sysarch Nothing testing
                else forM_ archs $ \arch -> showReleaseCmd debug dynredir reposource mrelease sysarch (Just arch) testing
           else
-            case first (map wrsrcToProvides) $ partition isWrSrc opts of
-              ([],_) ->
+            case length $ elemIndices (DnfFlag "whatrequires-source") opts of
+              0 ->
                 let multiple = length releaselist > 1 || length archs > 1
                 in
                   forM_ (if null archs then [sysarch] else archs) $ \arch ->
                   void $ repoqueryCmd dnf4 debug verbose True multiple dynredir time mrelease reposource sysarch arch testing opts args
-              (provs,opts') -> do
-                let multiple = length releaselist > 1 || length archs > 1
-                provides <- repoqueryCmd dnf4 debug verbose False multiple dynredir time mrelease reposource sysarch Source testing (opts' ++ provs) args
-                let prvs = map (fst . word1) provides
+              1 -> do
+                -- handle "--wrsrc"
+                let opts' = delete (DnfFlag "whatrequires-source") opts
+                    multiple = length releaselist > 1 || length archs > 1
+                srcprovs <- repoqueryCmd dnf4 debug verbose False multiple dynredir time mrelease reposource sysarch Source testing (DnfFlag "provides" : opts') args
+                let prvpkg = fst . word1
+                    subpkgs = map prvpkg srcprovs
+                -- FIXME handle (other) archs
+                provides <- repoqueryCmd dnf4 debug verbose False multiple dynredir time mrelease reposource sysarch sysarch testing (DnfFlag "provides" : opts') subpkgs
+                let prvs = map prvpkg provides
                 forM_ (if null archs then [Source,sysarch] else archs) $ \arch ->
                   void $ repoqueryCmd dnf4 debug verbose True multiple dynredir time mrelease reposource sysarch arch testing (opts' ++ map (DnfOption "whatrequires") prvs) []
-  where
-    isWrSrc :: DnfOption -> Bool
-    isWrSrc o = o == DnfFlag "whatrequires-source"
-
-    wrsrcToProvides :: DnfOption -> DnfOption
-    wrsrcToProvides (DnfFlag "whatrequires-source") = DnfFlag "provides"
-    wrsrcToProvides opt = opt
+              _ -> error' "more than one --whatrequires-source option"
