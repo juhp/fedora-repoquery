@@ -1,5 +1,5 @@
 name:                fedora-repoquery
-version:             1.0
+version:             1.0.1
 synopsis:            Fedora release repos package query tool
 description:
         A CLI tool for repoquerying Fedora and Centos Stream release packages:

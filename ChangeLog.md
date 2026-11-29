@@ -1,6 +1,10 @@
 # Version history for fedora-repoquery
 
-# 1.0 (2026-11-25)
+## 1.0.1 (2026-11-29)
+- epel10 now maps correctly to /epel/10s/
+- drop setting `module_platform_id` except for el8 and el9
+
+## 1.0 (2026-11-25)
 - new `--whatrequires-source`: a triple repoquery
 - new `--minor` option for epel10 that adds active minor release
 - new `--all-centos`

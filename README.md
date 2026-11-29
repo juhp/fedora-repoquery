@@ -10,7 +10,7 @@ Usage examples:
 `$ fedora-repoquery rawhide firefox`
 
 ```
-firefox-160.0-1.fc46.x86_64 (fedora-rawhide)
+firefox-161.0-1.fc46.x86_64 (fedora-rawhide)
 ```
 (note it is shorter to write `fedora-repoquery 46`).
 
@@ -38,7 +38,7 @@ bash-5.2.26-7.el10.x86_64 (c10s-BaseOS)
 `$ fedora-repoquery eln kernel`
 
 ```
-kernel-7.4.0-0.rc4.33.eln159.x86_64 (eln-BaseOS)
+kernel-7.4.0-0.rc4.261125g4dce97c6c265.35.eln160.x86_64 (eln-BaseOS)
 ```
 
 Without a release argument, the system yum repo configuration is used:
@@ -74,7 +74,7 @@ after the release version:
 
 ```
 2026-11-03 19:32:59 +08 <https://mirror.freedif.org/fedora/fedora/linux/releases/45/>
-2026-11-25 09:57:50 +08 <https://mirror.freedif.org/fedora/fedora/linux/updates/45/>
+2026-11-28 10:08:45 +08 <https://mirror.freedif.org/fedora/fedora/linux/updates/45/>
 ```
 
 One can also query multiple releases (or arch's):
@@ -119,7 +119,7 @@ nix-2.31.6-1.el10_3.x86_64 (epel10.3)
 `$ fedora-repoquery --version`
 
 ```
-1.0
+1.0.1
 ```
 
 `$ fedora-repoquery --help`
