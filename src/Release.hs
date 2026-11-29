@@ -209,7 +209,7 @@ getURL debug dynredir reposource@(RepoSource koji _mirror) release arch =
         Nothing ->
           return
           (URL "https://archives.fedoraproject.org/pub/archive/epel", [show n])
-        Just _rel -> getFedoraServer debug dynredir reposource ["epel"] [show n]
+        Just _rel -> getFedoraServer debug dynredir reposource ["epel"] [show n ++ if n >= 10 then "s" else ""]
     EpelMinor n m -> do
       let ver = makeVersion $ map fromIntegral [n,m]
       mactiverel <- activeEPELMinorRelease ver
