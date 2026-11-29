@@ -77,8 +77,7 @@ repoqueryCmd dnf4 debug verbose output multiple dynredir checkdate mrelease repo
                   -- https://bugzilla.redhat.com/show_bug.cgi?id=1876828
                   ["--disableplugin=subscription-manager" | rhsm] ++
                   ["--queryformat=" ++ queryformat | queryFormatAllowed] ++
-                  -- drop modules for F39+
-                  ["--setopt=module_platform_id=platform:" ++ maybe "system" show mrelease] ++
+                  ["--setopt=module_platform_id=platform:" ++ platform | Just release <- [mrelease], Just platform <- [modularPlatform release]] ++
                   concatMap renderRepoConfig repoConfigs ++
                   map (renderOption . tweakQfOpt (isJust mdnf5)) opts ++ args
     -- FIXME drop "/usr/bin/"?

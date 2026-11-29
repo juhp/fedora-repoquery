@@ -9,7 +9,8 @@ module Types (
   Release(..),
   eitherRelease,
   readRelease,
-  elnVersion
+  elnVersion,
+  modularPlatform
   ) where
 
 import Data.Char (isDigit)
@@ -137,3 +138,13 @@ instance Show Release where
   show ELN = "eln"
   show (Centos n) = 'c' : show n ++ "s"
   show (OldCentos n) = 'c' : show n
+
+modularPlatform :: Release -> Maybe String
+modularPlatform rel =
+  case rel of
+    Fedora n | n < 39 -> Just $ show rel
+    EPEL n | n > 7 && n < 10 -> Just $ "el" ++ show n
+    EPEL9Next -> Just "el9"
+    Centos n | n> 7 && n < 10 -> Just $ "el" ++ show n
+    OldCentos 8 -> Just "el8"
+    _ -> Nothing
