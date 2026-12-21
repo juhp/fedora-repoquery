@@ -1,8 +1,11 @@
 # Version history for fedora-repoquery
 
-## 1.0.1 (2026-12-21)
-- map epel10 to minor version
-- drop setting `module_platform_id` except for el8 and el9
+## 1.1 (2026-12-21)
+- Map epel10 to its minor version
+- Add offline unit tests for release parsing and repository layouts
+- Separate release selection, repository layouts, query orchestration and DNF execution
+- Stop --wrsrc before an empty result can trigger an unrestricted query
+- Drop setting `module_platform_id` except for el8 and el9
 
 ## 1.0 (2026-11-25)
 - new `--whatrequires-source`: a triple repoquery

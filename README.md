@@ -10,7 +10,7 @@ Usage examples:
 `$ fedora-repoquery rawhide firefox`
 
 ```
-firefox-161.0-1.fc46.x86_64 (fedora-rawhide)
+firefox-162.0-1.fc46.x86_64 (fedora-rawhide)
 ```
 (note it is shorter to write `fedora-repoquery 46`).
 
@@ -38,7 +38,7 @@ bash-5.2.26-7.el10.x86_64 (c10s-BaseOS)
 `$ fedora-repoquery eln kernel`
 
 ```
-kernel-7.4.0-0.rc4.261125g4dce97c6c265.35.eln160.x86_64 (eln-BaseOS)
+kernel-7.4.0-0.rc7.261218g93204efc930b.57.eln161.x86_64 (eln-BaseOS)
 ```
 
 Without a release argument, the system yum repo configuration is used:
@@ -52,7 +52,7 @@ pandoc-cli-3.7.0.2-41.fc45.x86_64 (rawhide)
 `$ fedora-repoquery --whatrequires pandoc`
 
 ```
-openqa-devel-5^20260604git6376095-7.fc46.noarch (rawhide)
+openqa-devel-5^20261204git696a5d8-1.fc46.noarch (rawhide)
 pandoc-pdf-3.7.0.2-41.fc45.x86_64 (rawhide)
 python3-pypandoc-1.17-3.fc45.noarch (rawhide)
 ```
@@ -74,7 +74,7 @@ after the release version:
 
 ```
 2026-11-03 19:32:59 +08 <https://mirror.freedif.org/fedora/fedora/linux/releases/45/>
-2026-11-28 10:08:45 +08 <https://mirror.freedif.org/fedora/fedora/linux/updates/45/>
+2026-12-21 09:06:25 +08 <https://mirror.freedif.org/fedora/fedora/linux/updates/45/>
 ```
 
 One can also query multiple releases (or arch's):
@@ -82,10 +82,10 @@ One can also query multiple releases (or arch's):
 `$ fedora-repoquery 44 45 python3.x86_64`
 
 ```
-python3-3.14.10-1.fc44.x86_64 (f44-updates)
+python3-3.14.11-1.fc44.x86_64 (f44-updates)
 python3-3.14.3-2.fc44.x86_64 (f44)
 python3-3.15.0-1.fc45.x86_64 (f45)
-python3-3.15.2-1.fc45.x86_64 (f45-updates)
+python3-3.15.3-1.fc45.x86_64 (f45-updates)
 ```
 
 Since 1.0, a `--wrsrc` triple repoquery is supported:
@@ -102,7 +102,7 @@ There is an option to use the CloudFront cache:
 `$ fedora-repoquery --cf 45 rust`
 
 ```
-rust-1.100.0-1.fc45.x86_64 (f45-updates-cf)
+rust-1.100.1-1.fc45.x86_64 (f45-updates-cf)
 rust-1.98.1-1.fc45.x86_64 (f45-cf)
 ```
 which may be faster than dl.fp.o and fresher than other mirrors sometimes.
@@ -119,7 +119,7 @@ nix-2.31.6-1.el10_3.x86_64 (epel10.3)
 `$ fedora-repoquery --version`
 
 ```
-1.0.1
+1.1
 ```
 
 `$ fedora-repoquery --help`
