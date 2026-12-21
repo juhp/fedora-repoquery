@@ -35,7 +35,7 @@ activeRelease :: [BodhiRelease] -> Release -> Either String (Maybe BodhiRelease)
 activeRelease releases rel =
   case rel of
     Fedora n -> lookupMajor "fedora" n fedoraVersion
-    EPEL n -> lookupMajor "epel" n epelMajor
+    EPEL n -> lookupMajor "epel" n rollingEPEL
     EpelMinor n m ->
       let ver = makeVersion [fromIntegral n, fromIntegral m]
           minors = filter ((== Just n) . epelMajor) releases
@@ -55,6 +55,13 @@ activeRelease releases rel =
             Nothing | all ((> n) . fst) versions -> Right Nothing
                     | otherwise -> Left $ "unknown " ++ family ++ " release: " ++ show n
 
+    -- epel10.3 may precede epel10 in the response. Only the rolling
+    -- branch supplies the directory version for a major-release query.
+    rollingEPEL r =
+      case releaseBranch r of
+        EPEL n -> Just n
+        _ -> Nothing
+
     fedoraVersion r =
       case releaseBranch r of
         Fedora _ -> readMaybe (releaseVersion r)
@@ -64,12 +71,9 @@ activeRelease releases rel =
 epelMajor :: BodhiRelease -> Maybe Natural
 epelMajor r =
   case releaseBranch r of
-    EPEL _ -> major
-    EpelMinor _ _ -> major
-    EPEL9Next -> major
+    EPEL n -> Just n
+    EpelMinor n _ -> Just n
     _ -> Nothing
-  where
-    major = readMaybe $ takeWhile (/= '.') $ releaseVersion r
 
 mapMinors :: [BodhiRelease] -> Release -> [Release]
 mapMinors active (EPEL n) | n >= 10 =

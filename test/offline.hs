@@ -56,6 +56,9 @@ releaseTests = do
   check "old Fedora" (Right Nothing) $ version (Fedora 40)
   check "unknown Fedora" (Left "unknown fedora release: 47") $ version (Fedora 47)
   check "rolling EPEL" (Right (Just "10.3")) $ version (EPEL 10)
+  check "rolling EPEL after minor" (Right (Just "10.3")) $
+    fmap (fmap releaseVersion) $ activeRelease (reverse active) (EPEL 10)
+  check "pinned EPEL" (Right (Just "10.2")) $ version (EpelMinor 10 2)
   check "older minor" (Right Nothing) $ version (EpelMinor 10 1)
   check "unknown minor" (Left "unknown epel release: 10.4") $ version (EpelMinor 10 4)
   check "minor expansion" [EPEL 10,EpelMinor 10 2] $ mapMinors active (EPEL 10)
