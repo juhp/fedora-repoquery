@@ -1,6 +1,7 @@
 module Main (main) where
 
 import Control.Monad (unless)
+import Data.Either (rights)
 import Data.List (sort)
 
 import Arch
@@ -24,7 +25,7 @@ main = do
       [DnfOption "queryformat" "n",DnfFlag "requires-pre",DnfFlag "available"]
   check "release aliases"
     [OldCentos 7, Centos 9, Centos 10, ELN, Fedora 45, Rawhide, EPEL9Next, EpelMinor 10 3]
-    [r | Right r <- map eitherRelease ["c7","c9s","10","11","45","Rawhide","epel9-next","epel10.3"]]
+    (rights (map eitherRelease ["c7","c9s","10","11","45","Rawhide","epel9-next","epel10.3"]))
   let ordered = [OldCentos 8, Centos 9, EPEL 9, EPEL9Next, EpelMinor 10 2,
                  EpelMinor 10 3, EPEL 10, Fedora 45, ELN, Rawhide]
   check "release ordering" ordered (sort $ reverse ordered)
@@ -56,8 +57,8 @@ releaseTests = do
   check "old Fedora" (Right Nothing) $ version (Fedora 40)
   check "unknown Fedora" (Left "unknown fedora release: 47") $ version (Fedora 47)
   check "rolling EPEL" (Right (Just "10.3")) $ version (EPEL 10)
-  check "rolling EPEL after minor" (Right (Just "10.3")) $
-    fmap (fmap releaseVersion) $ activeRelease (reverse active) (EPEL 10)
+  check "rolling EPEL after minor" (Right (Just "10.3"))
+    (fmap releaseVersion <$> activeRelease (reverse active) (EPEL 10))
   check "pinned EPEL" (Right (Just "10.2")) $ version (EpelMinor 10 2)
   check "older minor" (Right Nothing) $ version (EpelMinor 10 1)
   check "unknown minor" (Left "unknown epel release: 10.4") $ version (EpelMinor 10 4)

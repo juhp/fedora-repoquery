@@ -3,7 +3,7 @@ module Query (
   ) where
 
 import Control.Concurrent.Extra (once)
-import Control.Monad (forM_, unless, when)
+import Control.Monad (forM_, unless, when, (>=>))
 import Data.Either (partitionEithers)
 import Data.List.Extra (partition, word1)
 import Data.Maybe (isNothing)
@@ -52,7 +52,7 @@ runQuery options selection flags positional = do
   case mode of
     ShowRelease -> forM_ targets $ \target -> do
       repos <- prepare target
-      forM_ selected $ \arch -> repos arch >>= showTimestamps options putStrLn
+      forM_ selected (repos >=> showTimestamps options putStrLn)
     _ -> do
       dnf <- discoverDnf options
       forM_ targets $ \target -> do

@@ -7,9 +7,10 @@ module Release (
 
 import Control.Monad (forM_, when)
 import Data.Bifunctor (first)
+import Data.CaseInsensitive (CI)
 import qualified Data.CaseInsensitive as CI
 import Data.List.Extra hiding (group)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Ord (Down(Down))
 import qualified Data.Text as T
 import Data.Time.Format (defaultTimeLocale, parseTimeM, rfc822DateFormat)
@@ -237,7 +238,7 @@ streamServer _ n
 
 showTimestamps :: Options -> (String -> IO ()) -> [Repo] -> IO ()
 showTimestamps options output repos =
-  forM_ [info | Just info <- map composeInfo repos] $ \info -> do
+  forM_ (mapMaybe composeInfo repos) $ \info -> do
     let url = renderUrl File $ composeFile info
     when (debug options) $ print url
     modified <- curlGetHeader Nothing "Last-Modified" url
@@ -287,7 +288,7 @@ downloadServer :: String
 downloadServer = "https://download.fedoraproject.org/pub"
 
 -- FIXME check CurlCode(CurlOK) status
-curlGetHeader :: Maybe Natural -> CI.CI String -> String -> IO (Maybe String)
+curlGetHeader :: Maybe Natural -> CI String -> String -> IO (Maybe String)
 curlGetHeader mtimeout field url = do
   (_status,headers) <- curlHead url $ maybe [] ((:[]) . CurlConnectTimeoutMS . fromIntegral) mtimeout
   -- tail because curl leaves space before field value
