@@ -41,7 +41,7 @@ noQueryFormatOptions =
     "provides",
     "recommends",
     "requires",
-    "require-pre",
+    "requires-pre",
     "suggests",
     "supplements",
     -- others conflicting with '--qf'
