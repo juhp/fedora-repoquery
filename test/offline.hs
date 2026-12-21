@@ -4,6 +4,7 @@ import Control.Monad (unless)
 import Data.List (sort)
 
 import Arch
+import Query
 import Release
 import Types
 import URL
@@ -15,6 +16,10 @@ check label expected actual =
 
 main :: IO ()
 main = do
+  check "short package" (Left "cs") (eitherRelease "cs")
+  check "default format" [False,False,True] $
+    map (queryFormatAllowed . (:[]))
+      [DnfOption "queryformat" "n",DnfFlag "requires-pre",DnfFlag "available"]
   check "release aliases"
     [OldCentos 7, Centos 9, Centos 10, ELN, Fedora 45, Rawhide, EPEL9Next, EpelMinor 10 3]
     [r | Right r <- map eitherRelease ["c7","c9s","10","11","45","Rawhide","epel9-next","epel10.3"]]

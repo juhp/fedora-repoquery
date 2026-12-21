@@ -2,6 +2,7 @@
 
 module Query (
   repoqueryCmd,
+  queryFormatAllowed,
   DnfOption(..)
   ) where
 
@@ -54,6 +55,12 @@ noQueryFormatOptions =
     "changelogs"
   ]
 
+queryFormatAllowed :: [DnfOption] -> Bool
+queryFormatAllowed = not . any ((`elem` noQueryFormatOptions) . name)
+  where
+    name (DnfFlag o) = o
+    name (DnfOption o _) = o
+
 repoqueryCmd :: Bool -> Bool -> Verbosity -> Bool -> Bool -> Bool -> Bool
              -> Maybe Release -> RepoSource -> Arch -> Arch -> Bool
              -> [DnfOption] -> [String] -> IO [String]
@@ -76,7 +83,7 @@ repoqueryCmd dnf4 debug verbose output multiple dynredir checkdate mrelease repo
                   ["--quiet" | verbose /= Verbose || not debug] ++
                   -- https://bugzilla.redhat.com/show_bug.cgi?id=1876828
                   ["--disableplugin=subscription-manager" | rhsm] ++
-                  ["--queryformat=" ++ queryformat | queryFormatAllowed] ++
+                  ["--queryformat=" ++ queryformat | queryFormatAllowed opts] ++
                   ["--setopt=module_platform_id=platform:" ++ platform | Just release <- [mrelease], Just platform <- [modularPlatform release]] ++
                   concatMap renderRepoConfig repoConfigs ++
                   map (renderOption . tweakQfOpt (isJust mdnf5)) opts ++ args
@@ -95,9 +102,6 @@ repoqueryCmd dnf4 debug verbose output multiple dynredir checkdate mrelease repo
     unless (ok == ExitSuccess) exitFailure
     return $ map B.unpack . B.lines $ out
   where
-    queryFormatAllowed =
-      not $ any (`elem` map DnfFlag noQueryFormatOptions) opts
-
     tweakQfOpt dnf5 opt =
         case opt of
           DnfOption "queryformat" fv -> DnfOption "queryformat" (tweakQf fv)

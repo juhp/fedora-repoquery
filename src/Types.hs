@@ -99,7 +99,7 @@ eitherRelease rel =
     ('c':n@(_:_)) ->
       let ver =
             case unsnoc n of
-              Just (v,'s') | all isDigit v ->
+              Just (v,'s') | not (null v), all isDigit v ->
                 if read v < (8 :: Natural)
                 then error' $ "centos-stream" +-+ v +-+ "does not exist"
                 else v
