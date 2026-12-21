@@ -136,3 +136,7 @@ queryTests = do
       provides _ _ = fail "unexpected provides lookup"
   check "requires capabilities" (map (DnfOption "whatrequires") ["foo-libs","libfoo.so"])
     =<< whatRequiresSource X86_64 provides ["foo"]
+  check "no subpackages" [] =<< whatRequiresSource X86_64
+    (\arch _ -> if arch == Source then return [] else fail "unrestricted query") ["absent"]
+  check "no capabilities" [] =<< whatRequiresSource X86_64
+    (\arch _ -> return ["foo" | arch == Source]) ["foo"]

@@ -68,7 +68,7 @@ runQuery options selection flags positional = do
         if mode == WhatRequiresSource
           then do
             requires <- whatRequiresSource system provides args
-            mapM_ (display (opts ++ requires) []) selected
+            unless (null requires) $ mapM_ (display (opts ++ requires) []) selected
           else mapM_ (display opts args) selected
 
 -- Source and system repos are also used by the final whatrequires queries.
@@ -84,7 +84,8 @@ cacheRepos system load = do
 whatRequiresSource :: Arch -> (Arch -> [String] -> IO [String]) -> [String] -> IO [DnfOption]
 whatRequiresSource system provides packages = do
   subpackages <- names <$> provides Source packages
-  capabilities <- names <$> provides system subpackages
-  return $ map (DnfOption "whatrequires") capabilities
+  if null subpackages then return [] else do
+    capabilities <- names <$> provides system subpackages
+    return $ map (DnfOption "whatrequires") capabilities
   where
     names = filter (not . null) . map (fst . word1)
