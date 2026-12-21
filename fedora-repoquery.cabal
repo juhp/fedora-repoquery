@@ -56,7 +56,6 @@ executable fedora-repoquery
                        Glob,
                        http-directory,
                        optparse-applicative,
-                       regex-compat,
                        safe,
                        simple-cmd >= 0.2,
                        simple-cmd-args,
@@ -81,27 +80,6 @@ executable fedora-repoquery
   if impl(ghc >= 8.10)
     ghc-options:       -Wunused-packages
 
--- library
---   build-depends:       base < 5
---   default-language:    Haskell2010
---   exposed-modules:     Distribution.Fedora.Repoquery
---   hs-source-dirs:      src
-
---   ghc-options:         -Wall
---   if impl(ghc >= 8.0)
---     ghc-options:       -Wcompat
---                        -Widentities
---                        -Wincomplete-uni-patterns
---                        -Wincomplete-record-updates
---                        -Wredundant-constraints
---   if impl(ghc >= 8.2)
---     ghc-options:       -fhide-source-paths
---   if impl(ghc >= 8.4)
---     ghc-options:       -Wmissing-export-lists
---                        -Wpartial-fields
---   if impl(ghc >= 8.10)
---     ghc-options:       -Wunused-packages
-
 test-suite test
     main-is: tests.hs
     type: exitcode-stdio-1.0
@@ -113,3 +91,14 @@ test-suite test
     build-depends: base >= 4 && < 5
                  , simple-cmd
     build-tool-depends: fedora-repoquery:fedora-repoquery
+
+test-suite offline
+    type: exitcode-stdio-1.0
+    main-is: offline.hs
+    hs-source-dirs: test, src
+    other-modules: Arch, BodhiRelease, Common, Release, Types, URL
+    default-language: Haskell2010
+    ghc-options: -Wall
+    build-depends: base < 5, aeson, case-insensitive, curl, extra,
+                   fedora-releases >= 0.2, http-directory, safe,
+                   simple-cmd >= 0.2, text, time

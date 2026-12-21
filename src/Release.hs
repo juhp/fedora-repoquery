@@ -3,6 +3,7 @@
 module Release (
   showReleaseCmd,
   getRelease,
+  repoConfigArgs,
   activeFedoraReleases,
   activeEPELReleases,
   activeReleases,
@@ -31,7 +32,6 @@ import Network.HTTP.Directory (httpDirectory', noTrailingSlash,
                               )
 import Safe (lastMay, tailSafe)
 import SimpleCmd (error', (+-+))
-import Text.Regex (mkRegex, subRegex)
 
 import Arch
 import BodhiRelease
@@ -271,7 +271,7 @@ repoConfigArgs (RepoSource False mirror) sysarch march rawhide release (repo,url
                  case mirror of
                    DownloadFpo -> ""
                    Mirror serv ->
-                     '-' : takeWhile (/= '/') (subRegex (mkRegex "https?://") serv "")
+                     '-' : takeWhile (/= '/') (dropPrefix "http://" $ dropPrefix "https://" serv)
                    DlFpo -> "-dl.fpo"
                    CloudFront -> "-cf"
       path =
