@@ -1,344 +1,274 @@
-{-# LANGUAGE CPP, OverloadedStrings #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 module Release (
-  showReleaseCmd,
-  getRelease,
-  repoConfigArgs,
-  activeFedoraReleases,
-  activeEPELReleases,
-  activeReleases,
-  activeCentosReleases,
-  downloadServer,
-  mapMinors
-  )
-where
+  AllReleases(..), selectReleases, resolveRelease, repositories,
+  RepoPlan(..), repoPlan, showTimestamps, downloadServer
+  ) where
 
-import Control.Monad.Extra (forM_, void, when)
+import Control.Monad (forM_, when)
 import Data.Bifunctor (first)
 import qualified Data.CaseInsensitive as CI
-import Data.List.Extra
-import Data.Maybe (fromMaybe)
+import Data.List.Extra hiding (group)
+import Data.Maybe (isJust)
 import Data.Ord (Down(Down))
 import qualified Data.Text as T
 import Data.Time.Format (defaultTimeLocale, parseTimeM, rfc822DateFormat)
 import Data.Time.LocalTime (utcToLocalZonedTime)
-import Data.Version.Extra (makeVersion, readVersion, showVersion, Version(..))
-import qualified Distribution.Fedora.Release as F
+import Data.Version.Extra (readVersion, showVersion, Version(..))
 import Network.Curl (curlHead, CurlOption(..))
-import Network.HTTP.Directory (httpDirectory', noTrailingSlash,
-#if MIN_VERSION_http_directory(0,1,9)
-                               (+/+)
-#endif
-                              )
+import Network.HTTP.Directory (httpDirectory', noTrailingSlash)
 import Safe (lastMay, tailSafe)
-import SimpleCmd (error', (+-+))
+import SimpleCmd (error', warning, (+-+))
 
 import Arch
 import BodhiRelease
-import Common (warning)
 import Types
 import URL
 
-showReleaseCmd :: Bool -> Bool -> RepoSource -> Maybe Release  -> Arch
-               -> Maybe Arch -> Bool -> IO ()
-showReleaseCmd _debug _dynredir _reposource Nothing _sysarch _march _testing =
-  return ()
-showReleaseCmd debug dynredir reposource (Just release) sysarch march testing =
-  void $ getRelease debug dynredir False True reposource release sysarch march testing
+data AllReleases = AllFedora | AllEPEL | AllReleases | AllCentos
 
-getRelease :: Bool -> Bool -> Bool -> Bool -> RepoSource -> Release -> Arch
-           -> Maybe Arch -> Bool -> IO [(String, URL)]
-getRelease debug dynredir warn checkdate reposource@(RepoSource koji _mirror) release sysarch march testing = do
-  case release of
-    EPEL n | n >= 10 && koji -> do
-               version <- F.releaseVersion <$>
-                          F.getBranchRelease (show release)
-               let minor =
-                     case readVersion version of
-                       Version [_maj,min'] [] -> toEnum min'
-                       _ -> error' $ "invalid minor branch version:" +-+ version
-               getRelease' debug dynredir warn checkdate reposource (EpelMinor n minor) sysarch march testing
-    _ -> getRelease' debug dynredir warn checkdate reposource release sysarch march testing
+-- Keep one snapshot for both selection and subsequent per-release lookups.
+selectReleases :: Maybe AllReleases -> Bool -> [Release]
+               -> IO ([BodhiRelease], [Maybe Release])
+selectReleases group minor releases = do
+  when (minor && isJust group) $
+    warning "ignoring: --minor with --all-{epel,fedora,releases}"
+  case (group, releases) of
+    (Just _, _ : _) -> error' "cannot specify releases and --all-{fedora,epel}"
+    (Just AllCentos, _) -> return ([], map (Just . Centos) [10,9,8])
+    (Just AllFedora, _) -> allActive activeBodhiFedoraReleases
+    (Just AllEPEL, _) -> allActive activeBodhiEPELReleases
+    (Just AllReleases, _) -> allActive activeBodhiReleases
+    (Nothing, []) -> return ([], [Nothing])
+    (Nothing, _) -> do
+      active <- if any needsBodhi releases then activeBodhiReleases else return []
+      let selected = if minor then concatMap (mapMinors active) releases else releases
+      return (active, map Just selected)
+  where
+    allActive load = do
+      active <- load
+      return (active, map Just $ sortOn Down $ map releaseBranch active)
+    needsBodhi (Fedora _) = True
+    needsBodhi (EPEL _) = True
+    needsBodhi (EpelMinor _ _) = True
+    needsBodhi _ = False
 
--- FIXME should warn or error if url (release) does not exist
-getRelease' :: Bool -> Bool -> Bool -> Bool -> RepoSource -> Release -> Arch
-           -> Maybe Arch -> Bool -> IO [(String, URL)]
-getRelease' debug dynredir warn checkdate reposource@(RepoSource koji _mirror) release sysarch march testing = do
-  let arch = fromMaybe sysarch march
-  (url,path) <- getURL debug dynredir reposource release arch
-  let urlpath = url +//+ path
-  when debug $ print $ renderUrl Dir urlpath
-  (basicrepos,morerepos) <-
-    if koji
-    then return ([("koji",urlpath)],[])
-    else do
-      when (arch == I386) $ checkI386Release release
-      case release of
-        OldCentos n -> return $
-                       if n >= 8
-                       then ([("BaseOS",urlpath)],
-                             [("AppStream",url),("PowerTools",url)])
-                       else ([("os",urlpath)],[])
-        Centos n -> return ([("BaseOS",urlpath)],
-                            [("AppStream",url),(if n >= 9 then "CRB" else "PowerTools",url)])
-        ELN -> return ([("BaseOS",urlpath)],
-                       [("AppStream",urlpath),("CRB",urlpath)])
-        Rawhide -> return ([("development", urlpath)],[])
-        -- curl -s https://bodhi.fedoraproject.org/releases/?exclude_archived=True | jq
-        Fedora n -> do
-          mactiverelease <- activeFedoraRelease n
-          case mactiverelease of
-            Nothing ->
-                return (("releases", urlpath) :
-                        ("updates", url +//+ ["updates",show n]) :
-                        [("updates-testing", url +//+ ["updates","testing",show n]) | testing]
-                       ,[])
-            Just rel -> do
-              let composed = releaseComposed rel
-                  state = releaseState rel
-                  postbeta = releasePostBeta rel
-              return $
-            -- after Beta Freeze
-            -- {"state": "pending", "composed_by_bodhi": true,
-            --  "create_automatic_updates": false, "setting_status": "post_beta"}
-            --
-            -- final freeze
-            -- {"state": "frozen", "composed_by_bodhi": true,
-            --  "create_automatic_updates": false, "setting_status": "post_beta"}
-            --
-            -- final unfrozen
-            -- {"state": "current", "composed_by_bodhi": true,
-            --  "create_automatic_updates": false, "setting_status": "post_beta"}
-            --
-            -- released
-            -- {"state": "current", "composed_by_bodhi": true,
-            --  "create_automatic_updates": false, "setting_status": null}
-            --
-            -- Rawhide
-            -- {"state": "pending", "composed_by_bodhi": false,
-            --  "create_automatic_updates": true, "setting_status": "pre_beta"}
-                if state `elem` ["pending","frozen"] || state == "current" && postbeta
-                then (("development", urlpath) :
-                      [("updates", url +//+ ["updates",show n]) | postbeta , state == "current"] ++
-                      -- FIXME add way to disable or invert testing
-                      [("updates-testing", url +//+ ["updates","testing",show n]) | testing || composed, state /= "current"]
-                     ,[])
-                else (("releases", urlpath) :
-                      ("updates", url +//+ ["updates",show n]) :
-                      [("updates-testing", url +//+ ["updates","testing",show n]) | testing || postbeta]
-                     ,[])
-        EPEL n -> do
-          mactiverel <- activeEPELRelease n
-          let ver =
-                case mactiverel of
-                  Just rel -> releaseVersion rel
-                  Nothing -> show n
-          return
-            (("epel",urlpath) :
-             [("epel-testing",url +//+ ["testing", ver]) | testing],
-             [])
-        EpelMinor n m ->
-          return
-          (("epel",urlpath) :
-           [("epel-testing",url +//+ ["testing", show n ++ "." ++ show m]) | testing],
-           [])
-        EPEL9Next -> return ([("epelnext",urlpath)],[])
-  rawhide <- rawhideFedoraRelease
-  let basicrepourls =
-        map (repoConfigArgs reposource sysarch march rawhide release) basicrepos
-      morerepourls =
-        map (repoConfigArgs reposource sysarch march rawhide release) morerepos
-  forM_ basicrepourls $ \(reponame,(url',path')) -> do
-    let baserepo = url' +//+ path'
-    when debug $ print $ renderUrl Dir baserepo
-    when checkdate $ do
-      let composeinfo =
-            url' +//+
-            if koji
-            then ["repo.json"]
-            else
-              case release of
-                OldCentos _ -> ["COMPOSE_ID"]
-                Centos 10 -> ["metadata","composeinfo.json"]
-                Centos _ -> ["COMPOSE_ID"] -- ["metadata","composeinfo.json"]
-                ELN -> ["COMPOSE_ID"]
-                EPEL n -> ["Everything" | n >= 8] ++ ["state"]
-                EpelMinor _ _ -> ["Everything", "state"]
-                EPEL9Next -> ["Everything", "state"]
-                Fedora n -> if "updates" `isInfixOf` reponame
-                            then ["Everything" | n >= 28] ++ ["state"]
-                            else ["COMPOSE_ID"]
-                Rawhide -> ["COMPOSE_ID"]
-      let composeUrl = renderUrl File composeinfo
-      when debug $ print composeUrl
-      mtimestr <- curlGetHeader Nothing "Last-Modified" composeUrl
-      case mtimestr of
-        Just timestr -> do
-          utc <- parseTimeM False defaultTimeLocale rfc822DateFormat timestr
-          date <- utcToLocalZonedTime utc
-          (if warn then warning else putStrLn) $ show date +-+ "<" ++ renderUrl Dir url' ++ ">"
-        Nothing ->
-          -- FIXME maybe error?
-          warning $ composeUrl +-+ "not found (Last-Modified)"
-  return $ map (fmap (uncurry (+//+))) $ basicrepourls ++ morerepourls
+-- Only the choice of server needs IO. The same root is used for all
+-- repositories of an architecture, including updates and testing.
+data Server = Fixed URL | FedoraServer [String] [String]
+data RepoPlan = RepoPlan Server (URL -> [Repo])
 
-getURL :: Bool -> Bool -> RepoSource -> Release -> Arch
-       -> IO (URL,[String])
-getURL debug dynredir reposource@(RepoSource koji _mirror) release arch =
+resolveRelease :: Options -> [BodhiRelease] -> Release -> IO (Arch -> RepoPlan)
+resolveRelease options active release = do
+  metadata <- either error' return $ activeRelease active release
   case release of
     OldCentos n -> do
-      url <- getOldCentosURL n
-      return (URL url, [])
-    Centos n ->
-      case n of
-        10 ->
-          let url = URL $
-                if koji
-                then "https://odcs.stream.centos.org/stream-10"
-                else
-                  -- FIXME add --nightly and --devel flags?
-                  -- was "https://composes.stream.centos.org/stream-10/production/latest-CentOS-Stream/compose/"
-                  "https://mirror.stream.centos.org/10-stream/"
-          in return (url,[])
-        9 ->
-          let url = URL $
-                if koji
-                then "https://odcs.stream.centos.org"
-                else "https://mirror.stream.centos.org/9-stream/"
-          in return (url,[])
-        8 -> return (URL "http://vault.centos.org/8-stream/", [])
-        _ -> error' $ "unknown centos-stream" +-+ show n
-    ELN ->
-      getFedoraServer debug dynredir reposource ["eln"] ["1"]
-    EPEL n -> do
-      mactiverel <- activeEPELRelease n
-      case mactiverel of
-        Nothing ->
-          return
-          (URL "https://archives.fedoraproject.org/pub/archive/epel", [show n])
-        Just rel -> getFedoraServer debug dynredir reposource ["epel"] [releaseVersion rel]
-    EpelMinor n m -> do
-      let ver = makeVersion $ map fromIntegral [n,m]
-      mactiverel <- activeEPELMinorRelease ver
-      case mactiverel of
-        Just rel -> getFedoraServer debug dynredir reposource ["epel"] [releaseVersion rel]
-        Nothing ->
-          return (URL "https://archives.fedoraproject.org/pub/archive/epel", [show n ++ "." ++ show m])
-    EPEL9Next -> getFedoraServer debug dynredir reposource ["epel","next"] ["9"]
-    Fedora n -> do
-      mactiverel <- activeFedoraRelease n
-      case mactiverel of
-        Nothing ->
-          return
-          (URL "https://archives.fedoraproject.org/pub/archive" +//+ fedoraTop, ["releases", show n])
-        Just rel ->
-          -- state values: ["disabled","pending","frozen","current","archived"]
-          let pending = releaseState rel /= "current"
-              postbeta = releasePostBeta rel
-              rawhide = pending && releaseBranch rel == Rawhide
-              releasestr = if rawhide then "rawhide" else show n
-          in
-            if arch == RISCV64
-            then return (URL "http://fedora.riscv.rocks",[])
-            else
-              getFedoraServer debug dynredir reposource fedoraTop
-              [if pending || postbeta then "development" else "releases",
-               releasestr]
-    Rawhide -> getFedoraServer debug dynredir reposource fedoraTop ["development", "rawhide"]
-  where
-    fedoraTop =
-      -- FIXME support older archs
-      if arch `elem` [PPC64LE, S390X]
-      then ["fedora-secondary"]
-      else ["fedora", "linux"]
+      vault <- getOldCentosURL n
+      return $ \arch ->
+        let RepoPlan _ build = repoPlan options release metadata arch
+        in RepoPlan (Fixed vault) build
+    _ -> return $ repoPlan options release metadata
 
-repoConfigArgs :: RepoSource -> Arch -> Maybe Arch -> Natural -> Release
-               -> (String,URL) -> (String,(URL,[String]))
-repoConfigArgs (RepoSource False _mirror) sysarch (Just RISCV64) _rawhide release (repo,url) =
-  let (compose,path) =
-        case release of
-          Rawhide -> (["repos-dist", show release, "latest"],"")
-          _ -> (["repos-dist", show release, "latest"],"")
-      arch = RISCV64
-      reponame = repo ++ "-" ++ show release ++
-                 if arch == sysarch then "" else "-" ++ showArch arch
-  in (reponame, (url +//+ compose, [path, showArch arch, ""]))
--- non-koji
-repoConfigArgs (RepoSource False mirror) sysarch march rawhide release (repo,url) =
-  let arch = fromMaybe sysarch march
-      archsuffix = if arch == sysarch then "" else "-" ++ showArch arch
-      reponame = repoVersion ++ archsuffix ++
-                 case mirror of
-                   DownloadFpo -> ""
-                   Mirror serv ->
-                     '-' : takeWhile (/= '/') (dropPrefix "http://" $ dropPrefix "https://" serv)
-                   DlFpo -> "-dl.fpo"
-                   CloudFront -> "-cf"
-      path =
-        case release of
-          OldCentos n -> [repo, showArch arch] ++ ["os" | n == 8]
-          Centos _ -> [repo, showArch arch] ++ (if arch == Source then ["tree"] else ["os"])
-          ELN -> [repo, showArch arch] ++ (if arch == Source then ["tree"] else ["os"])
-          EPEL n -> (if n >= 8 then ("Everything" :) else id) [showArch arch] ++ ["tree" | arch == Source]
-          EpelMinor _n _m -> "Everything" : showArch arch : ["tree" | arch == Source]
-          EPEL9Next -> ["Everything", showArch arch]
-          Fedora _ -> ["Everything", showArch arch] ++ (if arch == Source then ["tree"] else ["os" | repo `elem` ["releases","development"]])
-          Rawhide -> ["Everything", showArch arch, if arch == Source then "tree" else "os"]
-  in (reponame, (url, path ++ ["/"]))
-  where
-    repoVersion :: String
-    repoVersion =
+repositories :: Options -> RepoPlan -> IO [Repo]
+repositories options (RepoPlan server build) = do
+  root <- case server of
+    Fixed url -> return url
+    FedoraServer top path -> getFedoraServer options top path
+  let repos = build root
+  when (debug options) $ mapM_ (print . renderUrl Dir . repoUrl) repos
+  return repos
+
+data FedoraRepo = Development | Releases | Updates | UpdatesTesting
+  deriving Eq
+
+fedoraRepos :: Bool -> Maybe BodhiRelease -> [FedoraRepo]
+fedoraRepos test (Just r)
+  | releaseState r `elem` ["pending","frozen"] =
+      Development : [UpdatesTesting | test || releaseComposed r]
+  | releaseState r == "current" && releasePostBeta r = [Development, Updates]
+fedoraRepos test r =
+  Releases : Updates : [UpdatesTesting | test || maybe False releasePostBeta r]
+
+repoPlan :: Options -> Release -> Maybe BodhiRelease -> Arch -> RepoPlan
+repoPlan options release metadata arch
+  | source == Koji = kojiPlan target metadata
+  | arch == I386 && not (supportsI386 release) =
+      error' $ showArch I386 +-+ "not available for" +-+ show release
+  | otherwise =
       case release of
-        Rawhide -> "fedora-rawhide"
-        Fedora n ->
-          if n == rawhide
-          then "fedora-rawhide"
-          else show release ++ if repo == "releases" then "" else '-':repo
-        ELN -> show release ++ '-':repo
-        EpelMinor _ _ -> show release ++ if repo == "epel-testing" then "-testing" else ""
-        EPEL9Next -> show release ++ if repo == "epelnext-testing" then "-testing" else ""
-        EPEL _ -> show release ++ if repo == "epel-testing" then "-testing" else ""
-        Centos _ -> show release ++ '-':repo
-        OldCentos 8 -> show release ++  '-':repo
-        OldCentos _ -> show release
--- koji
-repoConfigArgs (RepoSource True _mirror) sysarch march _rawhide release (repo,url) =
-  let (compose,path) =
-        case release of
-          Rawhide -> (["repos", show release, "latest"],"")
-          _ -> (["repos", show release ++ "-build/latest"],"")
-      arch = fromMaybe sysarch march
-      reponame = repo ++ "-" ++ show release ++ "-build" ++
-                 if arch == sysarch then "" else "-" ++ showArch arch
-  in (reponame, (url +//+ compose, [path, showArch arch, ""]))
--- repoConfigArgs url (RepoCentosStream chan) arch release repo =
---   let (compose,path) = (["composes", channel chan, "latest-CentOS-Stream", "compose"], repo)
---       reponame = repo ++ "-Centos-" ++ show release ++ "-Stream" ++ "-" ++ show chan ++ if arch == sysarch then "" else "-" ++ showArch arch
---   in (reponame, (url +//+ compose, [path, showArch arch, "os/"]))
+        Fedora n -> fedoraPlan target metadata n
+        Rawhide -> RepoPlan (FedoraServer fedoraTop ["development","rawhide"]) $ \root ->
+          [repo "development" "fedora-rawhide" (root +//+ ["development","rawhide"])
+                ["Everything",cpu,tree] composeId]
+        EPEL n -> epelPlan n (show n)
+        EpelMinor n m -> epelPlan n (show n ++ "." ++ show m)
+        EPEL9Next -> RepoPlan (FedoraServer ["epel","next"] ["9"]) $ \root ->
+          [repo "epelnext" name (root +//+ ["9"]) ["Everything",cpu] ["Everything","state"]]
+        ELN -> RepoPlan (FedoraServer ["eln"] ["1"]) $ \root ->
+          channels "CRB" composeId (root +//+ ["1"])
+        Centos n -> RepoPlan (Fixed $ streamServer source n) $
+          channels (if n >= 9 then "CRB" else "PowerTools")
+                   (if n == 10 then ["metadata","composeinfo.json"] else composeId)
+        OldCentos n -> RepoPlan (Fixed $ URL "https://vault.centos.org") $ \root ->
+          if n >= 8 then channels "PowerTools" composeId root
+          else [repo "os" name root ["os",cpu] composeId]
+  where
+    opts = repoOpts options
+    target = Target options release arch
+    source = repoSource opts
+    name = show release
+    cpu = showArch arch
+    tree = if arch == Source then "tree" else "os"
+    composeId = ["COMPOSE_ID"]
 
-getFedoraServer :: Bool -> Bool -> RepoSource -> [String] -> [String]
-                -> IO (URL,[String])
-getFedoraServer debug dynredir (RepoSource koji mirror) top path =
-  if koji
-  then return (URL "https://kojipkgs.fedoraproject.org",[])
-  else
-    case mirror of
+    repo = makeChannel target
+
+    channels extra info root =
+      [repo channel (name ++ "-" ++ channel) root (channel : cpu : ending)
+            (if channel == "BaseOS" then info else [])
+      | channel <- ["BaseOS","AppStream",extra]]
+      where
+        ending = case release of
+          OldCentos n -> ["os" | n == 8]
+          _ -> [tree]
+
+    epelPlan n fallback =
+      let ver = maybe fallback releaseVersion metadata
+          everything = ["Everything" | n >= 8]
+          path = everything ++ [cpu] ++ ["tree" | arch == Source]
+          info = everything ++ ["state"]
+      in RepoPlan (releaseServer metadata ["epel"] [ver]) $ \root ->
+        repo "epel" name (root +//+ [ver]) path info :
+        [repo "epel-testing" (name ++ "-testing") (root +//+ ["testing",ver]) path info | testing opts]
+
+    fedoraTop = fedoraTree arch
+
+data Target = Target Options Release Arch
+
+archSuffix :: Target -> String
+archSuffix (Target options _ arch)
+  | arch == sysArch options = ""
+  | otherwise = "-" ++ showArch arch
+
+makeChannel :: Target -> String -> String -> URL -> [String] -> [String] -> Repo
+makeChannel target@(Target options release arch) kind rid root path info
+  | arch == RISCV64 =
+      makeRepo (kind ++ "-" ++ show release ++ suffix)
+        (root +//+ ["repos-dist",show release,"latest"]) [showArch arch] info
+  | otherwise = makeRepo (rid ++ suffix ++ mirrorSuffix (repoSource $ repoOpts options)) root path info
+  where
+    suffix = archSuffix target
+
+releaseServer :: Maybe BodhiRelease -> [String] -> [String] -> Server
+releaseServer Nothing top _ = Fixed $ URL "https://archives.fedoraproject.org/pub/archive" +//+ top
+releaseServer (Just _) top path = FedoraServer top path
+
+fedoraTree :: Arch -> [String]
+fedoraTree arch
+  | arch `elem` [PPC64LE,S390X] = ["fedora-secondary"]
+  | otherwise = ["fedora","linux"]
+
+fedoraPlan :: Target -> Maybe BodhiRelease -> Natural -> RepoPlan
+fedoraPlan target@(Target options release arch) metadata n =
+  RepoPlan location $ \root -> map (build root) kinds
+  where
+    kinds = fedoraRepos (testing $ repoOpts options) metadata
+    rawhide = fmap releaseBranch metadata == Just Rawhide
+    version = if rawhide then "rawhide" else show n
+    base = if Development `elem` kinds then "development" else "releases"
+    riscv = arch == RISCV64 && isJust metadata
+    location | riscv = Fixed (URL "http://fedora.riscv.rocks")
+             | otherwise = releaseServer metadata (fedoraTree arch) [base,version]
+
+    build root kind = makeChannel target label rid dir path info
+      where
+        (label,subdir) = case kind of
+          Development -> ("development", [base,version])
+          Releases -> ("releases", [base,version])
+          Updates -> ("updates", ["updates",show n])
+          UpdatesTesting -> ("updates-testing", ["updates","testing",show n])
+        update = kind `elem` [Updates,UpdatesTesting]
+        rid | rawhide = "fedora-rawhide"
+            | kind == Releases = show release
+            | otherwise = show release ++ "-" ++ label
+        dir = if riscv && not update then root else root +//+ subdir
+        ending | arch == Source = ["tree"]
+               | update = []
+               | otherwise = ["os"]
+        path = "Everything" : showArch arch : ending
+        info = if update then ["Everything" | n >= 28] ++ ["state"] else ["COMPOSE_ID"]
+
+kojiPlan :: Target -> Maybe BodhiRelease -> RepoPlan
+kojiPlan target@(Target _ release arch) metadata =
+  RepoPlan (Fixed host) $ \root ->
+    [makeRepo ("koji-" ++ branch ++ "-build" ++ archSuffix target)
+      (root +//+ ["repos",tag,"latest"]) [showArch arch] ["repo.json"]]
+  where
+    host = case release of
+      Centos n -> streamServer Koji n
+      _ -> URL "https://kojipkgs.fedoraproject.org"
+    branch = case (release,metadata) of
+      (EPEL n,Just r) | n >= 10 ->
+        case readVersion (releaseVersion r) of
+          Version [_,m] [] -> show $ EpelMinor n (fromIntegral m)
+          _ -> error' $ "invalid minor branch version:" +-+ releaseVersion r
+      _ -> show release
+    tag = if release == Rawhide then branch else branch ++ "-build"
+
+makeRepo :: String -> URL -> [String] -> [String] -> Repo
+makeRepo rid root path info =
+  Repo rid (root +//+ path) $
+    if null info then Nothing else Just (ComposeInfo root (root +//+ info))
+
+mirrorSuffix :: RepoSource -> String
+mirrorSuffix (Repos (Mirror serv)) =
+  '-' : takeWhile (/= '/') (dropPrefix "http://" $ dropPrefix "https://" serv)
+mirrorSuffix (Repos DlFpo) = "-dl.fpo"
+mirrorSuffix (Repos CloudFront) = "-cf"
+mirrorSuffix _ = ""
+
+streamServer :: RepoSource -> Natural -> URL
+streamServer Koji 10 = URL "https://odcs.stream.centos.org/stream-10"
+streamServer Koji 9 = URL "https://odcs.stream.centos.org"
+streamServer _ 8 = URL "http://vault.centos.org/8-stream/"
+streamServer _ n
+  | n `elem` [9,10] = URL $ "https://mirror.stream.centos.org/" ++ show n ++ "-stream/"
+  | otherwise = error' $ "unknown centos-stream" +-+ show n
+
+showTimestamps :: Options -> (String -> IO ()) -> [Repo] -> IO ()
+showTimestamps options output repos =
+  forM_ [info | Just info <- map composeInfo repos] $ \info -> do
+    let url = renderUrl File $ composeFile info
+    when (debug options) $ print url
+    modified <- curlGetHeader Nothing "Last-Modified" url
+    case modified of
+      Nothing -> warning $ url +-+ "not found (Last-Modified)"
+      Just timestamp -> do
+        utc <- parseTimeM False defaultTimeLocale rfc822DateFormat timestamp
+        date <- utcToLocalZonedTime utc
+        output $ show date +-+ "<" ++ renderUrl Dir (composeRoot info) ++ ">"
+
+getFedoraServer :: Options -> [String] -> [String] -> IO URL
+getFedoraServer options top path =
+  case repoSource (repoOpts options) of
+    Koji -> return $ URL "https://kojipkgs.fedoraproject.org"
+    Repos mirror -> case mirror of
       DownloadFpo -> do
         let url = URL downloadServer +//+ top ++ path
             rurl = renderUrl Dir url
-        when debug $ print rurl
+        when (debug options) $ print rurl
         redir <-
-          if dynredir
+          if dynamic (repoOpts options)
           then return Nothing
           else curlGetHeader (Just 3000) "Location" rurl
-        when debug $ print redir
+        when (debug options) $ print redir
         case redir of
           Nothing -> do
-            when (debug && not dynredir) $
+            when (debug options && not (dynamic (repoOpts options))) $
               warning $ "slow redirection for" +-+ rurl
-            return (URL downloadServer +//+ top,path)
+            return (URL downloadServer +//+ top)
           Just actual -> do
-            when debug $ do
+            when (debug options) $ do
               warning rurl
               warning $ "redirected to" +-+ show actual
             let actualstr =
@@ -347,11 +277,11 @@ getFedoraServer debug dynredir (RepoSource koji mirror) top path =
                   else actual
             when (actual /= actualstr) $
               warning $ "replacing to" +-+ actualstr
-            return (URL $ removeSubpath path actualstr, path)
+            return (URL $ removeSubpath path actualstr)
       -- FIXME how to handle any path
-      Mirror serv -> return (URL serv,path)
-      DlFpo -> return (URL "https://dl.fedoraproject.org/pub" +//+ top, path)
-      CloudFront -> return (URL "https://d2lzkl7pfhq30w.cloudfront.net/pub" +//+ top, path)
+      Mirror serv -> return (URL serv)
+      DlFpo -> return (URL "https://dl.fedoraproject.org/pub" +//+ top)
+      CloudFront -> return (URL "https://d2lzkl7pfhq30w.cloudfront.net/pub" +//+ top)
 
 downloadServer :: String
 downloadServer = "https://download.fedoraproject.org/pub"
@@ -359,65 +289,21 @@ downloadServer = "https://download.fedoraproject.org/pub"
 -- FIXME check CurlCode(CurlOK) status
 curlGetHeader :: Maybe Natural -> CI.CI String -> String -> IO (Maybe String)
 curlGetHeader mtimeout field url = do
-  (_status,headers) <- curlHead url $ maybe [] (singleton . CurlConnectTimeoutMS . fromIntegral) mtimeout
+  (_status,headers) <- curlHead url $ maybe [] ((:[]) . CurlConnectTimeoutMS . fromIntegral) mtimeout
   -- tail because curl leaves space before field value
   return $ tailSafe <$> lookup field (map (first CI.mk) headers)
 
-#if !MIN_VERSION_base(4,15,0)
-singleton :: a -> [a]
-singleton x = [x]
-#endif
+supportsI386 :: Release -> Bool
+supportsI386 (Fedora n) = n < 26
+supportsI386 (EPEL n) = n < 7
+supportsI386 (OldCentos n) = n < 8
+supportsI386 _ = False
 
-checkI386Release :: Release -> IO ()
-checkI386Release release =
-  case release of
-    Fedora n | n < 26 -> return ()
-    EPEL n | n < 7 -> return ()
-    OldCentos n | n < 8 -> return ()
-    _ -> error' $ showArch I386 +-+ "not available for" +-+ show release
-
-getOldCentosURL :: Natural -> IO String
+getOldCentosURL :: Natural -> IO URL
 getOldCentosURL n = do
   let vault = "https://vault.centos.org"
   ls <- map (T.unpack . noTrailingSlash) <$> httpDirectory' vault
   let vers = filter (show n `isPrefixOf`) ls \\ ["8-stream", "4.0beta", "4.2beta"]
   case lastMay $ sort $ map readVersion vers of
     Nothing -> error' $ "unknown centos version" +-+ show n
-    Just latest -> return $ vault +/+ showVersion latest
-
-#if !MIN_VERSION_http_directory(0,1,9)
-infixr 5 +/+
-(+/+) :: String -> String -> String
-s +/+ t =
-  case (s,t) of
-    ("",_) -> t
-    (_,"") -> s
-    (_,_) -> dropWhileEnd (== '/') s ++ '/' : dropWhile (== '/') t
-#endif
-
-mapMinors :: Release -> IO [Release]
-mapMinors (EPEL n) | n >= 10 = do
-  minors <- activeBodhiEPELMinorReleases n
-  return $ map releaseBranch minors
-mapMinors rel = return [rel]
-
-activeFedoraReleases :: IO [Release]
-activeFedoraReleases =
-  sortReleases <$> activeBodhiFedoraReleases
-
-activeEPELReleases :: IO [Release]
-activeEPELReleases =
-  sortReleases <$> activeBodhiEPELReleases
-
-activeReleases :: IO [Release]
-activeReleases =
-  sortReleases <$> activeBodhiReleases
-
-sortReleases :: [BodhiRelease] -> [Release]
-sortReleases =
-  sortOn Down . map releaseBranch
-
--- FIXME hardcorded
-activeCentosReleases :: IO [Release]
-activeCentosReleases =
-  return [Centos 10, Centos 9, Centos 8]
+    Just latest -> return $ URL vault +//+ [showVersion latest]

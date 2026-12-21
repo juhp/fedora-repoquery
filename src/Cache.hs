@@ -4,7 +4,6 @@ module Cache
 where
 
 import Control.Monad
-import Data.List.Extra
 import SimpleCmd
 import System.Directory
 import System.Environment.XDG.BaseDir (getUserCacheDir)
@@ -31,30 +30,14 @@ cleanEmptyCaches = do
   caches <- cacheDirs
   forM_ caches $ \cache ->
     withCurrentDirectory cache $ do
-    repocaches <- groupOn cachePrefix .
-                  filter (\ f -> '.' `notElem` f && '-' `elem` f) <$>
-                  listDirectory "."
-    mapM_ removeEmptyCaches repocaches
+      entries <- listDirectory "."
+      mapM_ removeEmptyCache [r | r <- entries, '.' `notElem` r, '-' `elem` r]
   where
-    removeEmptyCaches :: [FilePath] -> IO ()
-    removeEmptyCaches [] = return ()
-    removeEmptyCaches (r:rs) = do
+    removeEmptyCache r = do
       let repodata = r </> "repodata"
       exists <- doesDirectoryExist repodata
-      if exists
-        then do
-        files <- listDirectory repodata
-        when (null files) $ do
-          putStrLn $ "removing " ++ r
-          removeDirectory repodata
-          removeDirectory r
-        else do
-        files <- listDirectory r
-        when (null files) $ do
-          putStrLn ("removing " ++ r)
-          removeDirectory r
-      removeEmptyCaches rs
-
--- "AppStream-8-312ff1df17be2171" -> "AppStream-8-"
-cachePrefix :: FilePath -> String
-cachePrefix = dropWhileEnd (/= '-')
+      files <- listDirectory (if exists then repodata else r)
+      when (null files) $ do
+        putStrLn $ "removing " ++ r
+        when exists $ removeDirectory repodata
+        removeDirectory r

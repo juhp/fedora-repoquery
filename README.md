@@ -205,6 +205,10 @@ to build the latest release.
 
 To build from git: `stack install` or `cabal install` or `cabal-rpm install`.
 
+Run `cabal test offline` to check release selection, repository layouts and
+DNF arguments without network access. The integration suite (`cabal test test`)
+requires DNF and access to the live repositories.
+
 ## Contributing
 fedora-repoquery is distributed under the GPL license version 3 or later.
 

@@ -1,5 +1,3 @@
-{-# LANGUAGE CPP #-}
-
 module URL (
   (+//+),
   URL(..),
@@ -28,15 +26,6 @@ infixr 5 +//+
 URL base +//+ rel =
   URL $ base +/+ foldSlash rel
 
--- piecesToPath :: [String] -> String
--- piecesToPath =
-
--- unsafeURI :: T.Text -> URI
--- unsafeURI u =
---   case mkURI u of
---     Nothing -> error $ "failed to parse url: " ++ show u
---     Just uri -> uri
-
 -- from http-directory
 infixr 5 +/+
 (+/+) :: String -> String -> String
@@ -47,12 +36,8 @@ s +/+ t =
     (_,_) -> dropWhileEnd (== '/') s ++ '/' : dropWhile (== '/') t
 
 removeSubpath :: [String] -> String -> String
-removeSubpath path url =
-  let url' = (if last url == '/' then init else id) url
-  in dropSuffix (foldSlash path) url'
+removeSubpath path = dropSuffix (foldSlash path) . dropWhileEnd (== '/')
 
--- from http-directory
 trailingSlash :: String -> String
 trailingSlash "" = ""
-trailingSlash str =
-  if last str == '/' then str else str ++ "/"
+trailingSlash str = dropWhileEnd (== '/') str ++ "/"

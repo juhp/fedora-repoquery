@@ -2,30 +2,24 @@
 
 module BodhiRelease (
   BodhiRelease (..),
-  activeFedoraRelease,
-  activeEPELRelease,
-  activeEPELMinorRelease,
+  activeRelease,
   activeBodhiFedoraReleases,
   activeBodhiEPELReleases,
-  activeBodhiEPELMinorReleases,
   activeBodhiReleases,
-  rawhideFedoraRelease
-  )
-where
+  mapMinors
+  ) where
 
 import Data.Aeson (Object)
-import Data.Function (on)
-import Data.List.Extra
+import Data.List.Extra (find, nubOrdOn)
 import Data.Maybe (mapMaybe)
-import Data.Version.Extra (readVersion, showVersion, Version(..))
+import Data.Version.Extra (makeVersion, readVersion)
+import Text.Read (readMaybe)
 import Distribution.Fedora.BodhiReleases (getBodhiFedoraReleases,
                                           getBodhiEPELReleases,
                                           getBodhiReleases,
                                           lookupKey)
-import Safe (headMay)
-import SimpleCmd (error', (+-+))
 
-import Types (Release, Natural, elnVersion, readRelease)
+import Types (Release(..), Natural, elnVersion, readRelease)
 
 data BodhiRelease =
   BodhiRelease {releaseVersion :: String, -- to handle "eln"
@@ -35,55 +29,52 @@ data BodhiRelease =
                 releasePostBeta :: Bool}
   deriving Eq
 
-activeFedoraRelease :: Natural -> IO (Maybe BodhiRelease)
-activeFedoraRelease n = do
-  -- FIXME include eol releases?
-  active <- activeBodhiFedoraReleases
-  case sortOn releaseBranch active of
-    [] -> error' "failed to find active releases with Bodhi API"
-    (oldest:_) ->
-      return $
-      case find (\r -> releaseVersion r == show n) active of
-        Just rel -> Just rel
-        Nothing ->
-          let oldver = read $ releaseVersion oldest in
-            if n < oldver
-            then Nothing
-            else error' $ "unknown fedora release:" +-+ show n
-
-activeEPELRelease :: Natural -> IO (Maybe BodhiRelease)
-activeEPELRelease n = do
-  active <- activeBodhiEPELReleases
-  case sortOn (readVersion . releaseVersion) active of
-    [] -> error' "failed to find active releases with Bodhi API"
-    (oldest:_) ->
-      return $
-      case find (\r -> majorVer (releaseVersion r) == show n) active of
-        Just rel -> Just rel
-        Nothing ->
-          let oldver = read . majorVer $ releaseVersion oldest in
-            if n < oldver
-            then Nothing
-            else error' $ "unknown epel release:" +-+ show n
+-- A missing older version lives in the archives. Reject gaps and future
+-- versions rather than silently trying an archive URL.
+activeRelease :: [BodhiRelease] -> Release -> Either String (Maybe BodhiRelease)
+activeRelease releases rel =
+  case rel of
+    Fedora n -> lookupMajor "fedora" n fedoraVersion
+    EPEL n -> lookupMajor "epel" n epelMajor
+    EpelMinor n m ->
+      let ver = makeVersion [fromIntegral n, fromIntegral m]
+          minors = filter ((== Just n) . epelMajor) releases
+          version = readVersion . releaseVersion
+      in case find ((== ver) . version) minors of
+           Just r -> Right (Just r)
+           Nothing | n < elnVersion && all ((> ver) . version) minors -> Right Nothing
+                   | otherwise -> Left $ "unknown epel release: " ++ show n ++ "." ++ show m
+    _ -> Right Nothing
   where
-    majorVer = takeWhile (/= '.')
+    lookupMajor family n getVersion =
+      case [(v,r) | r <- releases, Just v <- [getVersion r]] of
+        [] -> Left "failed to find active releases with Bodhi API"
+        versions ->
+          case lookup n versions of
+            Just r -> Right (Just r)
+            Nothing | all ((> n) . fst) versions -> Right Nothing
+                    | otherwise -> Left $ "unknown " ++ family ++ " release: " ++ show n
 
-activeEPELMinorRelease :: Version -> IO (Maybe BodhiRelease)
-activeEPELMinorRelease ver = do
-  active <- activeBodhiEPELReleases
-  case find (\r -> readVersion (releaseVersion r) == ver) active of
-    Just rel -> return $ Just rel
-    Nothing -> do
-      let minors = filter (\r -> ((==) `on` majorVer) ver (readVersion . releaseVersion $ r)) active
-      if majorVer ver < fromIntegral elnVersion &&
-         all (\r -> readVersion (releaseVersion r) > ver) minors
-      then return Nothing
-      else error' $ "unknown epel release:" +-+ showVersion ver
+    fedoraVersion r =
+      case releaseBranch r of
+        Fedora _ -> readMaybe (releaseVersion r)
+        Rawhide -> readMaybe (releaseVersion r)
+        _ -> Nothing
+
+epelMajor :: BodhiRelease -> Maybe Natural
+epelMajor r =
+  case releaseBranch r of
+    EPEL _ -> major
+    EpelMinor _ _ -> major
+    EPEL9Next -> major
+    _ -> Nothing
   where
-    majorVer v =
-      case headMay $ versionBranch v of
-        Just m -> m
-        Nothing -> error $ "no major version:" +-+ showVersion ver
+    major = readMaybe $ takeWhile (/= '.') $ releaseVersion r
+
+mapMinors :: [BodhiRelease] -> Release -> [Release]
+mapMinors active (EPEL n) | n >= 10 =
+  [releaseBranch r | r <- active, epelMajor r == Just n]
+mapMinors _ rel = [rel]
 
 activeBodhiReleases :: IO [BodhiRelease]
 activeBodhiReleases =
@@ -107,19 +98,3 @@ maybeRelease obj = do
   return $
     BodhiRelease version state branch composed $
     setting == Just ("post_beta" :: String)
-
-
-rawhideFedoraRelease :: IO Natural
-rawhideFedoraRelease = do
-  actives <- activeBodhiFedoraReleases
-  let pending = map releaseVersion (filter (\r -> releaseState r == "pending") actives)
-  return $ read $ maximum (delete "eln" pending)
-
-activeBodhiEPELMinorReleases :: Natural -> IO [BodhiRelease]
-activeBodhiEPELMinorReleases n =
-  if n < 10
-    then return []
-    else filter (\r -> show n == (majorVer . releaseVersion $ r)) <$>
-         activeBodhiEPELReleases
-  where
-    majorVer = takeWhile (/= '.')

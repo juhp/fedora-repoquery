@@ -37,7 +37,7 @@ executable fedora-repoquery
                        Arch
                        BodhiRelease
                        Cache
-                       Common
+                       Dnf
                        List
                        Query
                        Release
@@ -96,7 +96,7 @@ test-suite offline
     type: exitcode-stdio-1.0
     main-is: offline.hs
     hs-source-dirs: test, src
-    other-modules: Arch, BodhiRelease, Common, Query, Release, Types, URL
+    other-modules: Arch, BodhiRelease, Dnf, Query, Release, Types, URL
     default-language: Haskell2010
     ghc-options: -Wall
     build-depends: base < 5, aeson, bytestring, case-insensitive, curl,
