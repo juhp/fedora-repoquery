@@ -29,8 +29,6 @@ jobs:
             ${{ runner.os }}-
       - run: sudo apt-get update
       - run: sudo apt-get -y install libcurl4-openssl-dev
-      - run: sudo apt-get -y install binutils-gold
-        if: ${{ contains(fromJSON('["8.2","8.4","8.6","8.8","8.10","9.0","9.2","9.4"]'), matrix.ghc) }}
       - run: cabal update
       - run: cabal build
       - run: cabal test offline
