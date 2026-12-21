@@ -127,14 +127,21 @@ getRelease' debug dynredir warn checkdate reposource@(RepoSource koji _mirror) r
                       ("updates", url +//+ ["updates",show n]) :
                       [("updates-testing", url +//+ ["updates","testing",show n]) | testing || postbeta]
                      ,[])
-        EPEL n -> return
-                  (("epel",urlpath) :
-                   [("epel-testing",url +//+ ["testing", show n]) | testing],
-                   [])
-        EpelMinor n m -> return
-                  (("epel",urlpath) :
-                   [("epel-testing",url +//+ ["testing", show n ++ "." ++ show m]) | testing],
-                   [])
+        EPEL n -> do
+          mactiverel <- activeEPELRelease n
+          let ver =
+                case mactiverel of
+                  Just rel -> releaseVersion rel
+                  Nothing -> show n
+          return
+            (("epel",urlpath) :
+             [("epel-testing",url +//+ ["testing", ver]) | testing],
+             [])
+        EpelMinor n m ->
+          return
+          (("epel",urlpath) :
+           [("epel-testing",url +//+ ["testing", show n ++ "." ++ show m]) | testing],
+           [])
         EPEL9Next -> return ([("epelnext",urlpath)],[])
   rawhide <- rawhideFedoraRelease
   let basicrepourls =
@@ -209,12 +216,12 @@ getURL debug dynredir reposource@(RepoSource koji _mirror) release arch =
         Nothing ->
           return
           (URL "https://archives.fedoraproject.org/pub/archive/epel", [show n])
-        Just _rel -> getFedoraServer debug dynredir reposource ["epel"] [show n ++ if n >= 10 then "s" else ""]
+        Just rel -> getFedoraServer debug dynredir reposource ["epel"] [releaseVersion rel]
     EpelMinor n m -> do
       let ver = makeVersion $ map fromIntegral [n,m]
       mactiverel <- activeEPELMinorRelease ver
       case mactiverel of
-        Just _rel -> getFedoraServer debug dynredir reposource ["epel"] [show n ++ "." ++ show m]
+        Just rel -> getFedoraServer debug dynredir reposource ["epel"] [releaseVersion rel]
         Nothing ->
           return (URL "https://archives.fedoraproject.org/pub/archive/epel", [show n ++ "." ++ show m])
     EPEL9Next -> getFedoraServer debug dynredir reposource ["epel","next"] ["9"]

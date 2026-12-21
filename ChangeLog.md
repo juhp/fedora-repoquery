@@ -1,7 +1,7 @@
 # Version history for fedora-repoquery
 
-## 1.0.1 (2026-11-29)
-- epel10 now maps correctly to /epel/10s/
+## 1.0.1 (2026-12-21)
+- map epel10 to minor version
 - drop setting `module_platform_id` except for el8 and el9
 
 ## 1.0 (2026-11-25)
